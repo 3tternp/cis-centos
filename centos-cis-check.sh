@@ -195,9 +195,13 @@ test_wrapper() {
 	[ "$workstation" = Workstation1 ] && bump "${pre}_workstation1_total"
 	[ "$workstation" = Workstation1 ] || [ "$workstation" = Workstation2 ] && bump "${pre}_workstation2_total"
 
-	local trace rc
-	trace=$(cd "$SCRIPT_DIR" && LC_ALL=C PS4='+ ' timeout 300 bash -x "./test/${ref}.sh" 2>&1 | head -c 4000 | tr -d '\000-\010\013-\037'; exit "${PIPESTATUS[0]}")
+	# Write the whole trace to a file so the test always runs to completion (a "| head -c" pipe would
+	# close early and kill the test with SIGPIPE, turning a pass into exit 141); keep only a prefix.
+	local trace rc tf="$WORK/trace.$$"
+	( cd "$SCRIPT_DIR" && LC_ALL=C PS4='+ ' timeout 300 bash -x "./test/${ref}.sh" >"$tf" 2>&1 )
 	rc=$?
+	trace=$(head -c 4000 "$tf" | tr -d '\000-\010\013-\037')
+	rm -f "$tf"
 	local out="" cmd=""
 	if [ -n "$poc" ]; then capture "$poc" 60; out=$CAP_OUT; cmd=$poc
 	else cmd="bash -x ./test/${ref}.sh; echo \"exit=\$?\""; out="$trace

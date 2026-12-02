@@ -92,6 +92,28 @@ t_fw_single() {
 	return 1
 }
 
+# Prints "chain <name>(policy accept) " for every nftables input-hook chain whose policy is accept and
+# whose LAST rule is not an unconditional drop/reject. A drop rule that matches only a port/source
+# (e.g. "tcp dport 23 drop") is conditional filtering, not default-deny.
+nft_input_chains_without_default_deny() {
+	printf '%s\n' "$1" | awk '
+		/^[ \t]*chain /            { c=$2; last[c]=""; next }
+		/^[ \t]*type .*hook input/ { if ($0 ~ /policy accept/) acc[c]=1; next }
+		/^[ \t]*type /             { next }
+		/^[ \t]*}/                 { next }
+		/^[ \t]*table /            { next }
+		NF                         { last[c]=$0 }
+		END {
+			for (k in acc) {
+				r=last[k]
+				gsub(/^[ \t]+|[ \t]+$/, "", r)
+				gsub(/counter( packets [0-9]+ bytes [0-9]+)?[ ]*/, "", r)
+				gsub(/log( prefix "[^"]*")?( level [a-z]+)?[ ]*/, "", r)
+				if (r !~ /^(drop|reject)( with .*)?$/) printf "chain %s(policy accept) ", k
+			}
+		}'
+}
+
 t_fw_default_deny() {
 	[ "$FW_PRIMARY" = none ] && { NOTE="No firewall active, so no default-deny policy exists."; EVID="(no firewall)"; return 1; }
 	local bad="" z t
@@ -109,7 +131,7 @@ zone $z target=$t"
 		[ "$(firewall-cmd --get-default-zone 2>/dev/null)" = trusted ] && bad="$bad default-zone=trusted";;
 	nftables)
 		EVID=$(printf '%s\n' "$FW_RULES_TXT" | grep -E 'hook (input|forward)')
-		bad=$(printf '%s\n' "$FW_RULES_TXT" | awk '/chain /{c=$2} /hook input/{ if ($0 ~ /policy accept/) acc[c]=1 } /(drop|reject)$/{ dr[c]=1 } END{for (k in acc) if (!dr[k]) printf "chain %s(policy accept) ", k}');;
+		bad=$(nft_input_chains_without_default_deny "$FW_RULES_TXT");;
 	iptables)
 		EVID="$(iptables -S INPUT 2>&1)"
 		local pol last
