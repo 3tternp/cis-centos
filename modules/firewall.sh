@@ -97,11 +97,11 @@ t_fw_single() {
 # (e.g. "tcp dport 23 drop") is conditional filtering, not default-deny.
 nft_input_chains_without_default_deny() {
 	printf '%s\n' "$1" | awk '
-		/^[ \t]*chain /            { c=$2; last[c]=""; next }
+		/^[ \t]*table /            { t=$2 "/" $3; next }
+		/^[ \t]*chain /            { c=t "/" $2; last[c]=""; next }
 		/^[ \t]*type .*hook input/ { if ($0 ~ /policy accept/) acc[c]=1; next }
 		/^[ \t]*type /             { next }
 		/^[ \t]*}/                 { next }
-		/^[ \t]*table /            { next }
 		NF                         { last[c]=$0 }
 		END {
 			for (k in acc) {
